@@ -1,57 +1,76 @@
 import streamlit as st
 from password_generator_cli import generate_password
-import json
+import sqlite3
+from sqlite3 import Connection, IntegrityError
 import os
 
 # ---------------------------------------------------------------------------
 # A very basic registration & login system
-# - credentials stored locally in a JSON file
+# - credentials stored locally in a SQLite database
 # - suitable for learning/demo purposes only (not secure)
 # - works both when running locally and on Streamlit Cloud
 # ---------------------------------------------------------------------------
 
-USERS_FILE = "users.json"
+# when deploying on Streamlit Cloud or storing the workspace in GitHub
+# the SQLite file will live next to this script. To keep user accounts
+# between deploys you can commit the database file (`users.db`) to your
+# repo or configure Streamlit to use a persistent volume. Be aware that
+# storing plaintext passwords is insecure; this is purely for demo.
+DB_FILE = "users.db"
 
 
-def load_users():
-    """Load the user dictionary (email->password) from disk.
-    Returns an empty dict if no file exists or if it is invalid.
-    """
-    if os.path.exists(USERS_FILE):
-        try:
-            with open(USERS_FILE, "r") as f:
-                return json.load(f)
-        except (json.JSONDecodeError, OSError):
-            # file corrupted or unreadable
-            return {}
-    return {}
+def get_db_connection() -> Connection:
+    """Return a connection to the SQLite database, creating it if necessary."""
+    # ensure directory exists if path contains folders
+    os.makedirs(os.path.dirname(DB_FILE), exist_ok=True) if os.path.dirname(DB_FILE) else None
+    conn = sqlite3.connect(DB_FILE)
+    # make sure the users table exists
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS users (
+               email TEXT PRIMARY KEY,
+               password TEXT NOT NULL
+           )"""
+    )
+    conn.commit()
+    return conn
 
 
-def save_users(users: dict):
-    """Persist the user dictionary to disk as JSON."""
-    with open(USERS_FILE, "w") as f:
-        json.dump(users, f)
+# JSON-based helpers removed; database will handle storage directly.
+# the functions below operate using SQLite rather than a flat file.
 
 
 def register_user(email: str, password: str):
-    """Register a new user.
+    """Register a new user using SQLite.
 
-    Returns (success, message) tuple so callers can show feedback.
+    Returns a (success, message) tuple for feedback.
     """
     if not email or not password:
         return False, "Email and password are required."
-    users = load_users()
-    if email in users:
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            "INSERT INTO users (email, password) VALUES (?, ?)",
+            (email, password),
+        )
+        conn.commit()
+    except IntegrityError:
         return False, "An account with that email already exists."
-    users[email] = password
-    save_users(users)
+    finally:
+        conn.close()
     return True, "Registration successful! You may now log in."
 
 
 def authenticate_user(email: str, password: str) -> bool:
-    """Return True if the credentials match a stored user."""
-    users = load_users()
-    return users.get(email) == password
+    """Return True if the credentials match a stored user in the database."""
+    if not email or not password:
+        return False
+    conn = get_db_connection()
+    cur = conn.execute(
+        "SELECT password FROM users WHERE email = ?", (email,)
+    )
+    row = cur.fetchone()
+    conn.close()
+    return row is not None and row[0] == password
 
 
 # ---------------------------------------------------------------------------

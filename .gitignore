@@ -1,0 +1,4 @@
+# ignore database and local artifacts
+users.db
+__pycache__/
+*.pyc
