@@ -122,7 +122,16 @@ if not st.session_state.authenticated:
 # content visible after login
 # ---------------------------------------------------------------------------
 
-st.write(f"Welcome, **{st.session_state.current_user}**!")
+# current_user should always be set when authenticated, but just in case
+# Streamlit state isn't behaving (or someone manually toggled it) we avoid
+# showing the literal ``None`` value to end users.
+user = st.session_state.current_user if st.session_state.current_user else ""
+if user:
+    st.write(f"Welcome, **{user}**!")
+else:
+    # fallback message; this branch should be rare
+    st.write("Welcome! (no username available)")
+
 st.write("Use the controls below to generate a password.")
 
 n_letters = st.slider("Number of letters", min_value=0, max_value=100, value=10)
